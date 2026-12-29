@@ -30,11 +30,30 @@ for record in Path("ci/fel-sources.txt").read_text().splitlines():
 
 lib = root / "usr/lib/arm-linux-gnueabi"
 inc = root / "usr/include"
-# C1/G1 (o20n) only. Do not read system-wide DTS Enabler configuration.
-compat = (source / "compat-fel-114.h").read_text()
-start = compat.index("static inline int\nwebos6_spare_buffers")
-end = compat.index("\n", compat.index("#define SPARE_BUFFERS", start))
-(source / "compat-fel-114.h").write_text(compat[:start] + "#define SPARE_BUFFERS 4" + compat[end:])
+# Configure once per process before creating the first bin. Keep upstream's
+# vx_codec probe and constrained picture count for the newer decoder.
+header = source / "compat-fel-114.h"
+compat = header.read_text()
+start = compat.index("#define FELSHVC_WEBOS6")
+end = compat.index("/* A film", start)
+header.write_text(compat[:start] + """
+extern gint plx_fel_spare;
+#define SPARE_BUFFERS (g_atomic_int_get (&plx_fel_spare))
+#define FELSHVC_WEBOS6 (SPARE_BUFFERS != 3)
+
+""" + compat[end:])
+shvc = source / "felshvc.c"
+shvc.write_text(shvc.read_text() + """
+gint plx_fel_spare;
+__attribute__((visibility("default")))
+int plx_fel_configure (int spare)
+{
+  if (spare < 2 || spare > 4)
+    return 0;
+  return g_atomic_int_compare_and_exchange (&plx_fel_spare, 0, spare)
+      || SPARE_BUFFERS == spare;
+}
+""")
 rpu = source / "dovi-rpu-normalize.h"
 rpu.write_text(rpu.read_text().replace('"/run/dts25/home/dts25/dv-l5-full"', '""'))
 # Only the explicitly armed Feed seam may select the factory, never decodebin.

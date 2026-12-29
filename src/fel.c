@@ -28,13 +28,22 @@ static _Atomic(void *) reserved;
 static atomic_int armed;
 static void (*drop)(void *);
 
-static int supported(unsigned major, unsigned minor, unsigned micro,
-                     const char *release, const char *machine) {
-    return major == 1 && minor == 16 && micro == 2 &&
-           !strcmp(release, "6.5.3") && !strcmp(machine, "o20n");
+/* Upstream compat-fel-114.h and felshvc.c use different SPS accounting.
+ * Zero means we cannot establish a safe decoder configuration. */
+static int spare_buffers(unsigned major, unsigned minor, unsigned nano,
+                         const char *release, const char *lite, const char *machine) {
+    if (major != 1 || nano || !*release || strspn(release, "0123456789.") != strlen(release) ||
+        strstr(release, "..") || release[strlen(release)-1] == '.') return 0;
+    if (minor >= 24)
+        return 3;
+    if (minor < 16) return 0;
+    if (!strcmp(lite, "N")) return 4;
+    if (!strcmp(lite, "Y")) return 2;
+    /* The driver flag is root-only on some sets. Keep the known C1 default. */
+    return !lite[0] && !strcmp(machine, "o20n") ? 4 : 0;
 }
 
-static void platform(char release[32], char machine[128]) {
+static int platform(char release[32], char machine[128], char lite[8]) {
     FILE *f = fopen("/usr/lib/os-release", "r");
     char line[256];
     int starfish = 0;
@@ -54,15 +63,23 @@ static void platform(char release[32], char machine[128]) {
         }
         fclose(f);
     }
-    if (!starfish) return;
+    if (!starfish) return 0;
+    f = fopen("/sys/module/fwload_vdec/parameters/vdec_lite_model", "r");
+    if (f) {
+        if (fgets(lite, 8, f) && lite[0] != '\n' && lite[0] != '\r')
+            lite[strcspn(lite, "\r\n")] = 0;
+        else strcpy(lite, "?");
+        fclose(f);
+    }
     f = fopen("/etc/prefs/properties/machineName", "r");
     if (f) {
         if (fgets(machine, 128, f)) machine[strcspn(machine, ".-\r\n")] = 0;
         fclose(f);
     }
+    return 1;
 }
 
-/* The decoder must expose the layer selector even on an allowed release. */
+/* The decoder must expose the layer selector. */
 static int decoder_supports_layers(void) {
     int fd = open("/usr/lib/gstreamer-1.0/libgstlxvideodec.so", O_RDONLY);
     if (fd < 0) return 0;
@@ -80,7 +97,7 @@ static int decoder_supports_layers(void) {
     return found;
 }
 
-static void *make_bin(void) {
+static void *make_bin(int spare) {
     char path[PATH_MAX];
     ssize_t n = readlink("/proc/self/exe", path, sizeof path);
     if (n <= 0 || (size_t)n >= sizeof path) return NULL;
@@ -103,6 +120,12 @@ static void *make_bin(void) {
         !init(NULL, NULL, NULL)) return NULL;
     void *plugin = load(path, NULL);
     if (!plugin) return NULL;
+    /* Require the matching app-local parser before constructing any element. */
+    void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    int (*configure)(int) = handle ? dlsym(handle, "plx_fel_configure") : NULL;
+    int configured = configure && configure(spare);
+    if (handle) dlclose(handle);
+    if (!configured) { drop(plugin); return NULL; }
     void *factory = find("dovifelparse");
     void *source = factory ? owner(factory) : NULL;
     void *bin = NULL;
@@ -128,16 +151,17 @@ void plx_fel_reset(void) {
 
 int plx_fel_prepare(void) {
     plx_fel_reset();
-    char release[32] = "unknown", machine[128] = "";
-    platform(release, machine);
+    char release[32] = "unknown", machine[128] = "", lite[8] = "";
+    int starfish = platform(release, machine, lite);
     void (*version)(unsigned *, unsigned *, unsigned *, unsigned *) = dlsym(RTLD_NEXT, "gst_version");
     unsigned a = 0, b = 0, c = 0, nano = 0;
     if (version) version(&a, &b, &c, &nano);
-    int match = version && !nano && supported(a, b, c, release, machine) && decoder_supports_layers();
-    void *bin = match ? make_bin() : NULL;
+    int spare = starfish && version ? spare_buffers(a, b, nano, release, lite, machine) : 0;
+    int match = spare && decoder_supports_layers();
+    void *bin = match ? make_bin(spare) : NULL;
     char msg[192];
-    snprintf(msg, sizeof msg, "FEL: gst_version=%s%u.%u.%u.%u webOS=%s %s",
-             version ? "" : "unavailable/", a, b, c, nano, release,
+    snprintf(msg, sizeof msg, "FEL: gst_version=%s%u.%u.%u.%u webOS=%s spare=%d %s",
+             version ? "" : "unavailable/", a, b, c, nano, release, spare,
              bin ? "reserved" : match ? "plugin unavailable, using 8.1" : "unsupported, using 8.1");
     if (elogf) { fprintf(elogf, "%s\n", msg); fflush(elogf); }
     if (!bin) plx_fel_breadcrumb(msg);
