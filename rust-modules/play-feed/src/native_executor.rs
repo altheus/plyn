@@ -2110,21 +2110,31 @@ pub fn prepare_native_open(
 
     // Reserve only after taking the single native session slot. Freeze the
     // same answer into both consumers before either worker starts.
-    let mut fel = false;
-    if option_env!("PLX_FEL") == Some("1") && session_open.hints.original_dv.el_present
-        && session_open.hints.original_dv.profile == 7
-    {
-        if let Some(node) = session_open.video.as_mut().and_then(|v| v.dovi.as_mut())
-            .filter(|d| d.profile_id == 7)
+    #[cfg(all(target_os = "linux", target_arch = "arm", not(test)))]
+    let fel = {
+        const ENABLED: bool = match option_env!("PLX_FEL") {
+            Some(value) => matches!(value.as_bytes(), b"1"),
+            None => false,
+        };
+        let mut reserved = false;
+        if ENABLED && session_open.hints.original_dv.el_present
+            && session_open.hints.original_dv.profile == 7
         {
-            unsafe extern "C" { fn plx_fel_prepare() -> std::ffi::c_int; }
-            // SAFETY: this open exclusively owns native construction.
-            fel = unsafe { plx_fel_prepare() } != 0;
-            if !fel {
-                node.profile_id = 8;
+            if let Some(node) = session_open.video.as_mut().and_then(|v| v.dovi.as_mut())
+                .filter(|d| d.profile_id == 7)
+            {
+                unsafe extern "C" { fn plx_fel_prepare() -> std::ffi::c_int; }
+                // SAFETY: this open exclusively owns native construction.
+                reserved = unsafe { plx_fel_prepare() } != 0;
+                if !reserved {
+                    node.profile_id = 8;
+                }
             }
         }
-    }
+        reserved
+    };
+    #[cfg(not(all(target_os = "linux", target_arch = "arm", not(test))))]
+    let fel = false;
     match sink.open(mt, &session_open, SinkEpoch(native_epoch)) {
         OpenAnswer::Started => {}
         OpenAnswer::Busy => return Err(PrepareRefusal::NativeBusy),
