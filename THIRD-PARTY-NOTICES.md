@@ -792,3 +792,12 @@ then-current MIT grant. That original grant and Gleb Linnik notice are preserved
 
 The repository carries no copy of the SDL2, GLES2 or KHR headers or sources; `include/` holds only the project's own `ass.h` facade. The Tizen
 package's SDL2, SDL2_ttf and FreeType (section 2.8) are fetched by pinned hash at build time, like the other pinned C sources.
+
+### Dolby Vision FEL parser (non-Store webOS Standard Feed only)
+
+`libgstdovifel.so` is built from [DTS Enabler / DTS Restore Plus](https://github.com/josippapez/dts_restore_plus/tree/88e78b78fffac3d7bcaa63606916d01b82b1e84e/webos25/restore/src)
+by Josip Papež and contributors, licensed under [LGPL-2.1-or-later](licenses/LGPL-2.1.txt).
+The webOS 6 build fixes the decoder spare-buffer count at four and disables
+external configuration, automatic plugin selection and file logging. The corresponding source and build
+instructions are in `licenses/fel/` in packages containing this plugin.
+The plugin uses the television's GStreamer, GObject and GLib at runtime.

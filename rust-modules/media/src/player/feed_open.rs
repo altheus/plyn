@@ -64,11 +64,22 @@ pub fn capture_session_open(ps: &route::PlaybackSession, rate_permille: i32) -> 
     let fps = route::stream_fps(ps);
     let dv_presentation = route::stream_dv_presentation(ps);
     let force_direct_play = route::forced_direct_play(ps);
-    let dovi = dv_presentation.declared().map(|n| DoviConfig {
+    let mut dovi = dv_presentation.declared().map(|n| DoviConfig {
         profile_id: n.profile_id,
         track_type: n.track_type,
         encryption_type: n.encryption_type,
     });
+    // Carry the preference to the native open. Only an eligible, already
+    // declared P7 conversion may be promoted. Leave withheld DV alone.
+    let suppress_dv_node = dv_node_suppressed(dovi.is_some());
+    if option_env!("PLX_FEL") == Some("1") && !suppress_dv_node
+        && route::stream_dovi(ps).converts_to_p81()
+        && route::dolby_vision_mode() == plx_plex::plex::session::DolbyVisionMode::Auto
+    {
+        if let Some(node) = dovi.as_mut().filter(|n| n.profile_id == 8) {
+            node.profile_id = 7;
+        }
+    }
     let video = (!vcodec.is_empty()).then_some(RouteVideo {
         codec: vcodec,
         max_raster,
@@ -139,7 +150,7 @@ pub fn capture_session_open(ps: &route::PlaybackSession, rate_permille: i32) -> 
         hints: OpenHints {
             app_id: plx_base::paths::app_id().to_string(),
             with_fps,
-            suppress_dv_node: dv_node_suppressed(dovi.is_some()),
+            suppress_dv_node,
             start_paused: false,
             seek_preroll: false,
             no_audio: audio.is_none(),

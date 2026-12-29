@@ -147,6 +147,7 @@ fn to_sink_ns_at_rate(ns: i64, rate: i32) -> i64 {
 /// Owns one physical open preparation and the two retractable native epochs. The common
 /// route owner binds its addressed demux session only after claiming the route attempt.
 pub struct NativePrepared {
+    fel: bool,
     pub(crate) open: Option<PhysicalOpen>,
     pub(crate) sample: Option<Box<SampleBuf>>,
     pub(crate) stream: bool,
@@ -344,7 +345,7 @@ pub fn launch_native_open(
     prepared: NativePrepared,
     hooks: &FeedEngineHooks,
 ) -> Result<(), ()> {
-    let NativePrepared { mut open, sample, stream, clock_start, native_start,
+    let NativePrepared { fel, mut open, sample, stream, clock_start, native_start,
         user_held, mut side_reader, dv_landing, no_audio, packet_sink } = prepared;
     let shared = feed.shared();
     let hbr_carrier = open.as_ref().is_some_and(|o| {
@@ -398,6 +399,7 @@ pub fn launch_native_open(
             let demux_transport = (hooks.demux_transport)()
                 .with_bitstream(packet_sink.traits().bitstream)
                 .with_pcm_s16le_only(packet_sink.traits().pcm_s16le_only)
+                .with_fel(fel)
                 .with_carried_subtitle(open.asked_carried_ordinal.map(|asked| crate::ff::CarriedAsk {
                     asked, wanted: side_reader.embedded_ordinal(),
                 }));
@@ -2106,6 +2108,23 @@ pub fn prepare_native_open(
     })?;
     let native_epoch = native_start.epoch();
 
+    // Reserve only after taking the single native session slot. Freeze the
+    // same answer into both consumers before either worker starts.
+    let mut fel = false;
+    if option_env!("PLX_FEL") == Some("1") && session_open.hints.original_dv.el_present
+        && session_open.hints.original_dv.profile == 7
+    {
+        if let Some(node) = session_open.video.as_mut().and_then(|v| v.dovi.as_mut())
+            .filter(|d| d.profile_id == 7)
+        {
+            unsafe extern "C" { fn plx_fel_prepare() -> std::ffi::c_int; }
+            // SAFETY: this open exclusively owns native construction.
+            fel = unsafe { plx_fel_prepare() } != 0;
+            if !fel {
+                node.profile_id = 8;
+            }
+        }
+    }
     match sink.open(mt, &session_open, SinkEpoch(native_epoch)) {
         OpenAnswer::Started => {}
         OpenAnswer::Busy => return Err(PrepareRefusal::NativeBusy),
@@ -2211,6 +2230,7 @@ pub fn prepare_native_open(
     }
 
     Ok(NativePrepared {
+        fel,
         open,
         sample,
         stream,
@@ -3401,6 +3421,7 @@ mod neutral_open_tests {
         };
         let _ = &mut open;
         let prepared = NativePrepared {
+            fel: false,
             open: Some(open),
             sample: None,
             stream: true,
