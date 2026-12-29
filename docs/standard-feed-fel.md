@@ -10,18 +10,14 @@ checks the plugin configuration entry point, factory ownership and both
 pads before committing to Profile 7. A failed check keeps eligible files
 on the existing 8.1 conversion.
 
-- GStreamer 1.16 through 1.23 uses the driver's `vdec_lite_model` flag.
+- GStreamer 1.16 is the only verified major/minor pair. It uses the driver's `vdec_lite_model` flag.
   N means four spare picture buffers per layer and Y means two. When the
   flag cannot be opened, only the known o20n C1 configuration retains the
   four-buffer default. Unknown values fall back to 8.1. The parser keeps
   upstream's small-layer restriction for the 19-buffer hardware limit.
-- GStreamer 1.24 and later 1.x releases use upstream's
-  three-spare setting for the older decoder. The parser checks firmware
-  for `vx_codec` and uses upstream's GStreamer patch-level heuristic when
-  firmware is unreadable. The newer decoder uses its own six-picture SPS
-  limit and has at most eight 4K buffers.
-- Other runtime combinations use 8.1. These checks identify candidates
-  for experimental playback. They cannot establish picture correctness.
+- All other versions, including newer releases, skip plugin loading and
+  use 8.1. Verify the matching parser on hardware before extending the
+  allowlist.
 
 The buffer rules come from the pinned DTS Enabler sources
 `compat-fel-114.h`, `felshvc.c` and `gstdovifel.c`. The app does not

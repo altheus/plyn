@@ -34,9 +34,8 @@ static int spare_buffers(unsigned major, unsigned minor, unsigned nano,
                          const char *release, const char *lite, const char *machine) {
     if (major != 1 || nano || !*release || strspn(release, "0123456789.") != strlen(release) ||
         strstr(release, "..") || release[strlen(release)-1] == '.') return 0;
-    if (minor >= 24)
-        return 3;
-    if (minor < 16) return 0;
+    /* Admit a new ABI only after its packaged parser passes TV verification. */
+    if (minor != 16) return 0;
     if (!strcmp(lite, "N")) return 4;
     if (!strcmp(lite, "Y")) return 2;
     /* The driver flag is root-only on some sets. Keep the known C1 default. */
