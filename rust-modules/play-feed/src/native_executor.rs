@@ -2110,7 +2110,7 @@ pub fn prepare_native_open(
 
     // Reserve only after taking the single native session slot. Freeze the
     // same answer into both consumers before either worker starts.
-    #[cfg(all(target_os = "linux", target_arch = "arm", not(test)))]
+    #[cfg(all(target_os = "linux", target_arch = "arm"))]
     let fel = {
         const ENABLED: bool = match option_env!("PLX_FEL") {
             Some(value) => matches!(value.as_bytes(), b"1"),
@@ -2133,7 +2133,7 @@ pub fn prepare_native_open(
         }
         reserved
     };
-    #[cfg(not(all(target_os = "linux", target_arch = "arm", not(test))))]
+    #[cfg(not(all(target_os = "linux", target_arch = "arm")))]
     let fel = false;
     match sink.open(mt, &session_open, SinkEpoch(native_epoch)) {
         OpenAnswer::Started => {}
