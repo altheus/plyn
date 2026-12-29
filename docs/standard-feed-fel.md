@@ -10,6 +10,11 @@ checks the plugin configuration entry point, factory ownership and both
 pads before committing to Profile 7. A failed check keeps eligible files
 on the existing 8.1 conversion.
 
+The native Load worker probes the runtime and reserves the parser off the
+UI thread. The same decision sets the Load profile and tells demux whether
+to convert packets. Each open has its own channel so stopping a movie
+can cancel the wait without carrying a late result into the next open.
+
 - GStreamer 1.16 is the only verified major/minor pair. It uses the driver's `vdec_lite_model` flag.
   N means four spare picture buffers per layer and Y means two. When the
   flag cannot be opened, only the known o20n C1 configuration retains the

@@ -894,7 +894,7 @@ fn remote_control_label(mode: RemoteControl) -> &'static str {
 }
 fn dolby_vision_label(mode: DolbyVisionMode) -> &'static str {
     match mode {
-        DolbyVisionMode::ConvertP7 => "P7 → 8.1 (FEL off)",
+        DolbyVisionMode::ConvertP7 => plx_os::i18n::msg::settings_playback_dolby_vision_fel_off(),
         DolbyVisionMode::Auto => plx_os::i18n::msg::settings_playback_auto(),
         DolbyVisionMode::Off => plx_os::i18n::msg::settings_playback_dolby_vision_off(),
     }

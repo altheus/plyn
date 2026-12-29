@@ -55,6 +55,14 @@ impl From<route::PcmFormat> for PcmFormat {
     }
 }
 
+fn select_p7(node: &mut Option<DoviConfig>, mode: plx_plex::plex::session::DolbyVisionMode, suppressed: bool) {
+    if !suppressed && mode == plx_plex::plex::session::DolbyVisionMode::Auto {
+        if let Some(node) = node.as_mut().filter(|n| n.profile_id == 8) {
+            node.profile_id = 7;
+        }
+    }
+}
+
 /// Capture neutral [`SessionOpen`] from the route and read diagnostic overrides (`nofps`,
 /// `dvnonode`, `sinkmax`) ONCE at the IO open boundary (`StarfishPacketSink` never re-reads
 /// `/tmp/plxnative-*`).
@@ -72,13 +80,8 @@ pub fn capture_session_open(ps: &route::PlaybackSession, rate_permille: i32) -> 
     // Carry the preference to the native open. Only an eligible, already
     // declared P7 conversion may be promoted. Leave withheld DV alone.
     let suppress_dv_node = dv_node_suppressed(dovi.is_some());
-    if option_env!("PLX_FEL") == Some("1") && !suppress_dv_node
-        && route::stream_dovi(ps).converts_to_p81()
-        && route::dolby_vision_mode() == plx_plex::plex::session::DolbyVisionMode::Auto
-    {
-        if let Some(node) = dovi.as_mut().filter(|n| n.profile_id == 8) {
-            node.profile_id = 7;
-        }
+    if option_env!("PLX_FEL") == Some("1") && route::stream_dovi(ps).converts_to_p81() {
+        select_p7(&mut dovi, route::dolby_vision_mode(), suppress_dv_node);
     }
     let video = (!vcodec.is_empty()).then_some(RouteVideo {
         codec: vcodec,
@@ -264,6 +267,20 @@ pub(crate) fn speed_fps_ceiling_now(ps: &route::PlaybackSession) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fel_only_promotes_an_existing_unsuppressed_auto_declaration() {
+        use plx_plex::plex::session::DolbyVisionMode::{Auto, ConvertP7, Off};
+        for (mode, suppressed, before, after) in [
+            (Auto, false, Some(8), Some(7)), (ConvertP7, false, Some(8), Some(8)),
+            (Off, false, None, None), (Auto, true, Some(8), Some(8)),
+            (Auto, false, None, None), (Auto, false, Some(5), Some(5)),
+        ] {
+            let mut node = before.map(|profile_id| DoviConfig { profile_id, track_type: "single", encryption_type: "clear" });
+            select_p7(&mut node, mode, suppressed);
+            assert_eq!(node.map(|n| n.profile_id), after);
+        }
+    }
 
     #[test]
     fn prepared_open_keeps_its_source_and_declaration_after_route_changes() {

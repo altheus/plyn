@@ -147,7 +147,7 @@ fn to_sink_ns_at_rate(ns: i64, rate: i32) -> i64 {
 /// Owns one physical open preparation and the two retractable native epochs. The common
 /// route owner binds its addressed demux session only after claiming the route attempt.
 pub struct NativePrepared {
-    fel: bool,
+    fel: Option<std::sync::mpsc::Receiver<crate::shared::FelMode>>,
     pub(crate) open: Option<PhysicalOpen>,
     pub(crate) sample: Option<Box<SampleBuf>>,
     pub(crate) stream: bool,
@@ -399,7 +399,6 @@ pub fn launch_native_open(
             let demux_transport = (hooks.demux_transport)()
                 .with_bitstream(packet_sink.traits().bitstream)
                 .with_pcm_s16le_only(packet_sink.traits().pcm_s16le_only)
-                .with_fel(fel)
                 .with_carried_subtitle(open.asked_carried_ordinal.map(|asked| crate::ff::CarriedAsk {
                     asked, wanted: side_reader.embedded_ordinal(),
                 }));
@@ -411,7 +410,19 @@ pub fn launch_native_open(
             shared.side_subs_owner.store(side_reader.embedded_owner(), Ordering::Release);
             let sink_for_demux = Arc::clone(&packet_sink);
             stream_th = plx_base::task::spawn_off_frame_keeping("demux", move |off| {
-                if !sink_for_demux.ensure_demux_ready() {
+                // Only the demux worker waits. Stop aborts the queues before joining
+                // this thread, even if the native loader has to be parked.
+                let cancelled = || {
+                    // SAFETY: the video queue outlives this worker (joined before teardown).
+                    unsafe { aq::aq_is_aborted(aqp.0) }
+                };
+                let mode = crate::shared::await_fel(fel, cancelled);
+                if cancelled() {
+                    crate::aq::aq_set_stopped(aqp.0);
+                    crate::aq::aq_set_stopped(aqap.0);
+                    return;
+                }
+                let Some(mode) = mode.filter(|_| sink_for_demux.ensure_demux_ready()) else {
                     session
                         .media()
                         .record("demux: refusing — packet sink FFmpeg/demux readiness failed");
@@ -421,7 +432,8 @@ pub fn launch_native_open(
                     crate::aq::aq_set_stopped(aqp.0);
                     crate::aq::aq_set_stopped(aqap.0);
                     return;
-                }
+                };
+                let demux_transport = demux_transport.with_fel(mode);
                 crate::demux(off, origin, path, acodec, demux_transport, session, abr, auto_original, aqp, aqap, hsp)
             });
             if stream_th.is_none() {
@@ -2108,33 +2120,6 @@ pub fn prepare_native_open(
     })?;
     let native_epoch = native_start.epoch();
 
-    // Reserve only after taking the single native session slot. Freeze the
-    // same answer into both consumers before either worker starts.
-    #[cfg(all(target_os = "linux", target_arch = "arm"))]
-    let fel = {
-        const ENABLED: bool = match option_env!("PLX_FEL") {
-            Some(value) => matches!(value.as_bytes(), b"1"),
-            None => false,
-        };
-        let mut reserved = false;
-        if ENABLED && session_open.hints.original_dv.el_present
-            && session_open.hints.original_dv.profile == 7
-        {
-            if let Some(node) = session_open.video.as_mut().and_then(|v| v.dovi.as_mut())
-                .filter(|d| d.profile_id == 7)
-            {
-                unsafe extern "C" { fn plx_fel_prepare() -> std::ffi::c_int; }
-                // SAFETY: this open exclusively owns native construction.
-                reserved = unsafe { plx_fel_prepare() } != 0;
-                if !reserved {
-                    node.profile_id = 8;
-                }
-            }
-        }
-        reserved
-    };
-    #[cfg(not(all(target_os = "linux", target_arch = "arm")))]
-    let fel = false;
     match sink.open(mt, &session_open, SinkEpoch(native_epoch)) {
         OpenAnswer::Started => {}
         OpenAnswer::Busy => return Err(PrepareRefusal::NativeBusy),
@@ -2240,7 +2225,7 @@ pub fn prepare_native_open(
     }
 
     Ok(NativePrepared {
-        fel,
+        fel: shared.take_fel_decision(native_epoch),
         open,
         sample,
         stream,
@@ -3431,7 +3416,7 @@ mod neutral_open_tests {
         };
         let _ = &mut open;
         let prepared = NativePrepared {
-            fel: false,
+            fel: None,
             open: Some(open),
             sample: None,
             stream: true,

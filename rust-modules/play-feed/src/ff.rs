@@ -53,7 +53,7 @@ pub struct DemuxTransport {
     pub pcm_s16le_only: bool,
     /// What this stream was asked to carry; `None` when it was asked for no subtitle.
     carried_subtitle: Option<CarriedAsk>,
-    fel: bool,
+    fel: crate::shared::FelMode,
 }
 
 /// A stream whose request asked the server to carry a subtitle track, both numbered in the film (0-based).
@@ -67,7 +67,7 @@ pub struct CarriedAsk {
 }
 
 impl DemuxTransport {
-    pub(crate) fn with_fel(mut self, fel: bool) -> Self {
+    pub(crate) fn with_fel(mut self, fel: crate::shared::FelMode) -> Self {
         self.fel = fel;
         self
     }
@@ -91,7 +91,7 @@ impl DemuxTransport {
             },
             pcm_s16le_only: false,
             carried_subtitle: None,
-            fel: false,
+            fel: crate::shared::FelMode::Convert,
         }
     }
 
@@ -8680,7 +8680,7 @@ pub fn demux(
                 // rewrites the RPUs), so the pipeline is handed the single-layer stream the Load
                 // payload declares (`plx_data::metadata::Dovi::converts_to_p81`). Armed whether or
                 // not a node was sent: undeclared, what remains is the HDR10 base layer.
-                let dv_p7 = !transport.fel && is_hevc && conf.is_some_and(|d| dovi_converts_to_p81(&d));
+                let dv_p7 = transport.fel.convert_packets(is_hevc && conf.is_some_and(|d| dovi_converts_to_p81(&d)));
                 if dv_p7 {
                     session.media().record(
                         "ff: Dolby Vision P7 -> P8.1 conversion armed (EL dropped, RPUs rewritten)",
@@ -8689,7 +8689,7 @@ pub fn demux(
                 // The picture the RPUs travel with: the raster the demuxer reports (the displayed
                 // one, not the coded one), and the check's per-stream latch, which
                 // `packet_to_annexb` reads and sets for each RPU.
-                let mut dv_area = if transport.fel {
+                let mut dv_area = if transport.fel == crate::shared::FelMode::Preserve {
                     // Preserve the original RPU for the paired parser.
                     DvActiveArea::new(0, 0)
                 } else {
