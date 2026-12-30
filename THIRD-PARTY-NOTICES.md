@@ -797,6 +797,8 @@ package's SDL2, SDL2_ttf and FreeType (section 2.8) are fetched by pinned hash a
 
 `libgstdovifel.so` is built from [DTS Enabler / DTS Restore Plus](https://github.com/josippapez/dts_restore_plus/tree/88e78b78fffac3d7bcaa63606916d01b82b1e84e/webos25/restore/src)
 by Josip Papež and contributors, licensed under [LGPL-2.1-or-later](licenses/LGPL-2.1.txt).
+Plyn backports the [reference picture retention fix](https://github.com/josippapez/dts_restore_plus/commit/c194014531be0532bd05d025612a21706adc86dd)
+from the same project in `felshvc.c` only. The patch is included in `licenses/fel/`.
 The webOS 6 loader selects two or four spare buffers per layer at runtime based on the LG decoder.
 The adapted parser disables
 external configuration, automatic plugin selection and file logging. The corresponding source and build

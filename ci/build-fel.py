@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tarfile
 
+from deps import apply_patch
+
 root = Path("vendor/fel")
 source = root / "source"
 source.mkdir(parents=True, exist_ok=True)
@@ -42,7 +44,10 @@ extern gint plx_fel_spare;
 #define FELSHVC_WEBOS6 (SPARE_BUFFERS != 3)
 
 """ + compat[end:])
+apply_patch(source, Path("ci/fel-last-use.patch"))
 shvc = source / "felshvc.c"
+if hashlib.sha256(shvc.read_bytes()).hexdigest() != "66dfba52b091fbc987aa713acb199e6ce179c3fb954a353513ce490dba73c1b5":
+    raise SystemExit("unexpected FEL parser after last-use backport")
 shvc.write_text(shvc.read_text() + """
 gint plx_fel_spare;
 __attribute__((visibility("default")))

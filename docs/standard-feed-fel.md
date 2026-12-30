@@ -42,6 +42,21 @@ source checkout. The IPK includes the adapted C sources under `licenses/fel`.
 To rebuild local changes to those sources, apply them in the source preparation
 step of `ci/build-fel.py` before compilation. Never commit generated libraries.
 
+## Reference picture retention
+
+After playback starts, the parser can wait for up to eight more pictures
+to tell which references are still needed. It retains uncertain references
+and drains the queue at end of stream. This backports only the `felshvc.c`
+changes from [DTS Restore Plus](https://github.com/josippapez/dts_restore_plus/commit/c194014531be0532bd05d025612a21706adc86dd).
+It leaves the GStreamer wrapper and frame-rate policy unchanged.
+
+Run `python3 ci/check-fel-retention.py` from the repository root with Git,
+curl and a host C compiler. It downloads checksum-pinned upstream test
+inputs into a temporary directory. On the 48-frame fixture, the original
+parser retains unused references 52 times and the patched parser does so
+zero times for both spare-buffer settings. This measures references in
+the output stream. Only a hardware run can measure decoder drops.
+
 ## Verification before merge
 
 Run `make check-c-unit`, the ELF tests and the normal package checks. Verify

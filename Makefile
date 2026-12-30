@@ -980,7 +980,7 @@ endif
 # ELF (ci/test_renderer_sources.py holds this list to ci/build-libass.py's).
 FEL_ENABLED := $(if $(filter 1,$(STORE)),,$(if $(PLAYBACK_HAS_FEED),1))
 FEL_PLUGIN := $(if $(FEL_ENABLED),pkg/libgstdovifel.so)
-pkg/libgstdovifel.so: ci/build-fel.py ci/fel-sources.txt ci/arm-cc.py Makefile
+pkg/libgstdovifel.so: ci/build-fel.py ci/fel-sources.txt ci/fel-last-use.patch ci/deps.py ci/arm-cc.py Makefile
 	python3 ci/build-fel.py
 
 src/starfish.o: CFLAGS += $(if $(FEL_ENABLED),-DPLX_FEL)
@@ -2410,7 +2410,7 @@ ipk: pkg/plxnative pkg/plxnative-storage $(APPINFO) release-guard
 	cp $(LICENSE_FILES) $(STAGE)/licenses/
 ifneq ($(FEL_ENABLED),)
 	mkdir -p $(STAGE)/licenses/fel
-	cp vendor/fel/source/*.[ch] ci/build-fel.py ci/fel-sources.txt $(STAGE)/licenses/fel/
+	cp vendor/fel/source/*.[ch] ci/build-fel.py ci/fel-sources.txt ci/fel-last-use.patch ci/deps.py $(STAGE)/licenses/fel/
 endif
 	@# Strip the STAGED copy only, never pkg/plxnative. ~2.4 MB of .symtab+.strtab (30% of the
 	@# download, on a device whose app partition is 615 MB total and shared with every other app).

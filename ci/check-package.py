@@ -1935,7 +1935,7 @@ if data_blob is not None:
     check(("libgstdovifel.so" in names) == fel_expected,
           "FEL parser packaged only for non-Store Feed")
     for source in ("felshvc.c", "felshvc.h", "gstdovifel.c", "dovi-rpu-normalize.h",
-                   "compat-fel-114.h", "build-fel.py", "fel-sources.txt"):
+                   "compat-fel-114.h", "build-fel.py", "fel-sources.txt", "fel-last-use.patch", "deps.py"):
         check((source in names) == fel_expected, f"FEL source isolation: {source}")
     check(expected <= names, f"payload carries all {len(expected)} app files")
     _plyn_roots_pem = ROOT / "pkg/plyn-roots.pem"
